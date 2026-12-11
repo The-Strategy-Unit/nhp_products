@@ -40,6 +40,7 @@ Exit codes:
 import argparse
 import os
 import sys
+from collections.abc import Callable
 from datetime import datetime
 from logging import INFO
 from pathlib import Path
@@ -50,6 +51,7 @@ from azure.core.exceptions import (
     ClientAuthenticationError,
     ResourceNotFoundError,
 )
+from packaging.version import Version
 
 from nhpy.az import (
     connect_to_container,
@@ -142,8 +144,6 @@ def _latest_version(container_client) -> str:
     # sorts correctly for simple vMAJOR.MINOR.PATCH strings of equal width;
     # falls back to lexicographic order otherwise
     try:
-        from packaging.version import Version
-
         return max(versions, key=lambda v: Version(v.lstrip("v")))
     except Exception:
         return sorted(versions)[-1]
@@ -156,32 +156,27 @@ def _latest_version(container_client) -> str:
 def _aggregate_data_ip(data: pd.DataFrame, version: str) -> pd.DataFrame:
     data = data.copy()
     data["beddays"] = data["speldur"] + 1
-    return (
-        data.groupby("pod")
-        .agg({"rn": "count", "beddays": "sum"})
-        .rename(columns={"rn": f"{version}_admissions", "beddays": f"{version}_beddays"})
+    aggregated = pd.DataFrame(data.groupby("pod").agg({"rn": "count", "beddays": "sum"}))
+    return aggregated.rename(
+        columns={"rn": f"{version}_admissions", "beddays": f"{version}_beddays"}
     )
 
 
 def _aggregate_data_op(data: pd.DataFrame, version: str) -> pd.DataFrame:
-    return (
-        data.groupby("pod")
-        .agg({"attendances": "sum", "tele_attendances": "sum"})
-        .rename(
-            columns={
-                "attendances": f"{version}_attendances",
-                "tele_attendances": f"{version}_tele_attendances",
-            }
-        )
+    aggregated = pd.DataFrame(
+        data.groupby("pod").agg({"attendances": "sum", "tele_attendances": "sum"})
+    )
+    return aggregated.rename(
+        columns={
+            "attendances": f"{version}_attendances",
+            "tele_attendances": f"{version}_tele_attendances",
+        }
     )
 
 
 def _aggregate_data_aae(data: pd.DataFrame, version: str) -> pd.DataFrame:
-    return (
-        data.groupby(["pod", "group"])
-        .agg({"arrivals": "sum"})
-        .rename(columns={"arrivals": f"{version}_arrivals"})
-    )
+    aggregated = pd.DataFrame(data.groupby(["pod", "group"]).agg({"arrivals": "sum"}))
+    return aggregated.rename(columns={"arrivals": f"{version}_arrivals"})
 
 
 # %%
@@ -193,25 +188,24 @@ def _compare_activity(
     versions: list[str],
     year: int,
     activity_type: str,
-    aggregate_fn,
+    aggregate_fn: Callable[[pd.DataFrame, str], pd.DataFrame],
 ) -> pd.DataFrame:
     """Build a per-trust, per-pod comparison table for ip/op/aae activity."""
-    trusts = _list_datasets(container_client, versions[0], activity_type, year)
-    data_dict = {}
+    first_version = versions[0]
+    trusts = _list_datasets(container_client, first_version, activity_type, year)
+    data_dict: dict[str, pd.DataFrame] = {}
     for trust in trusts:
-        df = None
-        for version in versions:
+        first_prefix = f"{first_version}/{activity_type}/fyear={year}/dataset={trust}/"
+        df = aggregate_fn(
+            _read_partition(container_client, first_prefix), first_version
+        ).copy()
+        for version in versions[1:]:
             prefix = f"{version}/{activity_type}/fyear={year}/dataset={trust}/"
             data = _read_partition(container_client, prefix)
             agg = aggregate_fn(data, version)
-            if df is None:
-                df = agg.copy()
-            else:
-                df = df.merge(agg, left_index=True, right_index=True, how="outer").fillna(
-                    0
-                )
-                numeric_cols = df.select_dtypes(include="number").columns
-                df[numeric_cols] = df[numeric_cols].astype(int)
+            df = df.merge(agg, left_index=True, right_index=True, how="outer").fillna(0)
+            numeric_cols = df.select_dtypes(include="number").columns
+            df[numeric_cols] = df[numeric_cols].astype(int)
         df["trust"] = trust
         data_dict[trust] = df
     index_cols = ["trust", "pod"] if activity_type != "aae" else ["trust", "pod", "group"]
@@ -233,23 +227,21 @@ def _compare_ip_mitigators(
 ) -> pd.DataFrame:
     mitigator_dict = {}
     for version in versions:
-        aa = (
+        aa = pd.DataFrame(
             _read_partition(
                 container_client,
                 f"{version}/ip_activity_avoidance_strategies/fyear={year}/",
             )
             .groupby("strategy")
             .agg({"rn": "count", "sample_rate": "sum"})
-            .rename(columns={"rn": "count"})
-        )
-        ef = (
+        ).rename(columns={"rn": "count"})
+        ef = pd.DataFrame(
             _read_partition(
                 container_client, f"{version}/ip_efficiencies_strategies/fyear={year}/"
             )
             .groupby("strategy")
             .agg({"rn": "count", "sample_rate": "sum"})
-            .rename(columns={"rn": "count"})
-        )
+        ).rename(columns={"rn": "count"})
         mitigator_dict[version] = pd.concat([aa, ef], axis=0)
     dev, latest = versions[0], versions[-1]
     return mitigator_dict[dev].merge(
@@ -264,14 +256,12 @@ def _compare_ip_mitigators(
 def _compare_op_mitigators(
     container_client, versions: list[str], year: int
 ) -> tuple[pd.DataFrame, pd.Index]:
-    mitigator_dict = {}
-    mitigator_names = None
+    mitigator_dict: dict[str, pd.DataFrame] = {}
     for version in versions:
         op = _read_partition(container_client, f"{version}/op/fyear={year}/")
         op["dataset"] = "full"
         op_mitigators = get_all_op_mitigators(op)
         mitigator_dict[version] = op_mitigators
-        mitigator_names = op_mitigators.columns
     dev, latest = versions[0], versions[-1]
     combined = mitigator_dict[dev].merge(
         mitigator_dict[latest],
@@ -280,20 +270,18 @@ def _compare_op_mitigators(
         how="outer",
         suffixes=(f"_{dev}", f"_{latest}"),
     )
-    return combined, mitigator_names
+    return combined, mitigator_dict[latest].columns
 
 
 def _compare_aae_mitigators(
     container_client, versions: list[str], year: int
 ) -> tuple[pd.DataFrame, pd.Index]:
-    mitigator_dict = {}
-    mitigator_names = None
+    mitigator_dict: dict[str, pd.DataFrame] = {}
     for version in versions:
         aae = _read_partition(container_client, f"{version}/aae/fyear={year}/")
         aae["dataset"] = "full"
         aae_mitigators = get_all_ae_mitigators(aae)
         mitigator_dict[version] = aae_mitigators
-        mitigator_names = aae_mitigators.columns
     dev, latest = versions[0], versions[-1]
     combined = mitigator_dict[dev].merge(
         mitigator_dict[latest],
@@ -302,7 +290,7 @@ def _compare_aae_mitigators(
         how="outer",
         suffixes=(f"_{dev}", f"_{latest}"),
     )
-    return combined, mitigator_names
+    return combined, mitigator_dict[latest].columns
 
 
 # %%
