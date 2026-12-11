@@ -159,29 +159,26 @@ modelling between different model versions.
 
 ## Running Tests
 
-The repository includes smoke tests for various modules to verify basic functionality. These are lightweight tests that don't require extensive test frameworks.
+### Offline regression tests
 
-### Running All Tests
-
-To run all smoke tests at once:
+Run offline regression tests with pytest, excluding the Azure-capable smoke
+scripts. Executing pytest modules directly does not run their tests:
 
 ```bash
-# Run all tests with a simple for loop
-for test in tests/test_*.py; do uv run python "$test"; done
+uv run pytest -q tests \
+  --ignore=tests/test_check_full_results.py \
+  --ignore=tests/test_pipeline.py
 ```
 
-### Running Individual Smoke Tests
+### Azure-capable smoke tests
 
-Each test can be run individually:
+The remaining smoke scripts can load `.env` and attempt Azure authentication,
+including when no scenario path is supplied. Run them only with configured
+credentials and authorization to access Azure:
 
 ```bash
-# Run tests for specific modules
 uv run python tests/test_check_full_results.py
-uv run python tests/test_run_full_results.py
-uv run python tests/test_run_detailed_results.py
-uv run python tests/test_run_detailed_results_pl.py
 uv run python tests/test_pipeline.py
-uv run python tests/test_benchmark.py
 ```
 
 ### Optional Test Arguments
