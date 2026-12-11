@@ -101,6 +101,7 @@ def compare_default(
         "create_datetime",
         "model_runs",
     ]
+    cols_to_drop = [col for col in cols_to_drop if col in df1.columns]
     merged = pd.merge(
         df1.drop(columns=cols_to_drop),
         df2.drop(columns=cols_to_drop),
