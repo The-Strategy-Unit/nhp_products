@@ -226,7 +226,7 @@ def compare_result_frames(
 def summarize_comparisons(reports: Mapping[str, pd.DataFrame]) -> pd.DataFrame:
     """Return row counts for display, without producing another report file."""
     combined = pd.concat(
-        [frame.reset_index().assign(product=name) for name, frame in reports.items()],
+        [frame.reset_index().assign(result_type=name) for name, frame in reports.items()],
         ignore_index=True,
     )
     return (
