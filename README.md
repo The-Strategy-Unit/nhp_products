@@ -149,14 +149,6 @@ across the entire dataset.
 
 Run it with `uv run python -m nhpy.qa.data`
 
-### Run previous scenarios on dev
-
-Jupyter notebook in `notebooks/QA_run-2-previous-scenarios-on-dev`. Takes
-scenarios that were run on the most recent model release, runs them on `dev`
-version of the model, and then presents the results side-by-side for comparison.
-This notebook enables the development team to spot any unexpected behaviour in
-modelling between different model versions.
-
 ## Running Tests
 
 ### Offline regression tests
