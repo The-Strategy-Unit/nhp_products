@@ -208,6 +208,7 @@ uv sync --locked --extra dev --python 3.14.2
 uv run --no-sync pytest -q tests
 uv run --no-sync ruff format --check nhpy/
 uv run --no-sync ruff check nhpy/
+uv run --no-sync ty check nhpy/
 ```
 
 ### Azure-capable smoke tests
