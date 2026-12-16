@@ -230,7 +230,7 @@ def summarize_comparisons(reports: Mapping[str, pd.DataFrame]) -> pd.DataFrame:
         ignore_index=True,
     )
     return (
-        combined.groupby(["dataset", "product", "status"], dropna=False)
+        combined.groupby(["dataset", "result_type", "status"], dropna=False)
         .agg(rows=("status", "size"))
         .reset_index()
     )
