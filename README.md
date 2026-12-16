@@ -206,6 +206,8 @@ the same commands locally from the repository root with `uv` installed.
 ```bash
 uv sync --locked --extra dev --python 3.14.2
 uv run --no-sync pytest -q tests
+uv run --no-sync ruff format --check nhpy/
+uv run --no-sync ruff check nhpy/
 ```
 
 ### Azure-capable smoke tests
