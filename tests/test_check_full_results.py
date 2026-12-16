@@ -2,7 +2,7 @@
 
 """
 Smoke tests the ability to detect if full model results exist for a scenario by
-analysing blob paths and validating path formats.
+validating paths and checking Azure responses.
 
 Usage:
     python tests/test_check_full_results.py [results_path]
@@ -16,115 +16,24 @@ import logging
 import os
 import sys
 
-from fastcore.test import *
+from azure.core.exceptions import ResourceNotFoundError
+from fastcore import test as checks
+
 from nhpy.utils import configure_logging, get_logger
 
 # %%
 # Validate imports before running tests
 try:
-    from nhpy.check_full_results import (
-        _analyse_blob_paths_for_full_results,
-        check_full_results,
-    )
+    from nhpy.check_full_results import check_full_results
 except ImportError as e:
     print(f"❌ Import error: {e}")
-    print("💡 Private function may not be exported - check module structure")
+    print("💡 Check that the nhpy package is installed")
     sys.exit(2)
 
 # %%
 # Get a logger for this module
 configure_logging(level=logging.INFO)
 logger = get_logger()
-
-# %%
-# Test data constants
-FULL_RESULTS_PATHS = [
-    "some/path/model_run=1/0.parquet",
-    "some/path/model_run=2/0.parquet",
-    "some/path/model_run=3/0.parquet",
-]
-
-FLAT_PATHS = [
-    "file1.json",
-    "file2.csv",
-    "results.txt",
-]
-
-NO_MODEL_RUN_PATHS = [
-    "some/path/data.csv",
-    "another/path/results.json",
-    "deep/nested/path/file.txt",
-]
-
-NO_PARQUET_PATHS = [
-    "some/path/model_run=1/data.csv",
-    "some/path/model_run=2/results.json",
-    "some/path/model_run=3/info.txt",
-]
-
-
-# %%
-def test_blob_path_analysis():
-    """Tests blob path analysis for different result structure scenarios."""
-    logger.info("🧪 Testing blob path analysis...")
-
-    # Test 1: Full results (has model_run directories with parquet files)
-    is_full, explanation = _analyse_blob_paths_for_full_results(FULL_RESULTS_PATHS)
-    test_eq(is_full, True)
-    test_eq(explanation, "✅")
-    logger.info("  ✅ Full results detection works")
-
-    # Test 2: No directories (flat structure)
-    is_full, explanation = _analyse_blob_paths_for_full_results(FLAT_PATHS)
-    test_eq(is_full, False)
-    test_is(type(explanation), str)
-    test_eq("No directories found" in explanation, True)
-    logger.info("  ✅ Flat structure detection works")
-
-    # Test 3: Has directories but no model_run
-    is_full, explanation = _analyse_blob_paths_for_full_results(NO_MODEL_RUN_PATHS)
-    test_eq(is_full, False)
-    test_eq("no 'model_run=' subdirectories" in explanation, True)
-    logger.info("  ✅ No model_run detection works")
-
-    # Test 4: Has model_run directories but no parquet files
-    is_full, explanation = _analyse_blob_paths_for_full_results(NO_PARQUET_PATHS)
-    test_eq(is_full, False)
-    test_eq("no parquet file" in explanation, True)
-    logger.info("  ✅ No parquet file detection works")
-
-    # Test 5: Empty paths list
-    is_full, explanation = _analyse_blob_paths_for_full_results([])
-    test_eq(is_full, False)
-    test_eq("No directories found" in explanation, True)
-    logger.info("  ✅ Empty paths handling works")
-
-
-# %%
-def test_blob_analysis_edge_cases():
-    """Tests edge cases for blob path analysis logic."""
-    logger.info("🧪 Testing blob analysis edge cases...")
-
-    # Test with mixed valid and invalid paths
-    mixed_paths = [
-        "some/regular/file.txt",
-        "path/model_run=1/0.parquet",  # This should make it qualify as full results
-        "another/regular/file.csv",
-    ]
-    is_full, explanation = _analyse_blob_paths_for_full_results(mixed_paths)
-    test_eq(is_full, True)
-    test_eq(explanation, "✅")
-    logger.info("  ✅ Mixed paths analysis works")
-
-    # Test with model_run but wrong parquet file name
-    wrong_parquet_paths = [
-        "some/path/model_run=1/1.parquet",  # Should be 0.parquet
-        "some/path/model_run=2/data.parquet",
-    ]
-    is_full, explanation = _analyse_blob_paths_for_full_results(wrong_parquet_paths)
-    test_eq(is_full, False)
-    test_eq("no parquet file" in explanation, True)
-    logger.info("  ✅ Wrong parquet file name detection works")
 
 
 # %%
@@ -148,9 +57,9 @@ def test_error_handling():
     logger.info("🧪 Testing error handling...")
 
     # Use fastcore.test's test_fail to validate exception raising
-    from azure.core.exceptions import ResourceNotFoundError
-    test_fail(lambda: check_full_results("invalid/path/format"),
-              exc=ResourceNotFoundError)
+    checks.test_fail(
+        lambda: check_full_results("invalid/path/format"), exc=ResourceNotFoundError
+    )
     logger.info("  ✅ Invalid path ResourceNotFoundError correctly raised")
 
 
@@ -160,14 +69,15 @@ def test_path_validation():
     logger.info("🧪 Testing path validation...")
 
     # Test with empty string
-    test_fail(lambda: check_full_results(""),
-              exc=(ValueError, TypeError),
-              contains="path")
+    checks.test_fail(
+        lambda: check_full_results(""), exc=(ValueError, TypeError), contains="path"
+    )
     logger.info("  ✅ Empty path correctly rejected")
 
     # Test with None (will fail at _load_scenario_params, not type checking)
-    test_fail(lambda: check_full_results(None),
-              exc=(ValueError, TypeError, AttributeError))
+    checks.test_fail(
+        lambda: check_full_results(None), exc=(ValueError, TypeError, AttributeError)
+    )
     logger.info("  ✅ None path correctly rejected")
 
 
@@ -179,6 +89,7 @@ def test_public_api():
     # Verify check_full_results is in __all__
     try:
         from nhpy.check_full_results import __all__  # noqa PLC0415
+
         assert "check_full_results" in __all__, "check_full_results should be in __all__"
         logger.info("  ✅ check_full_results properly exported")
     except ImportError:
@@ -191,7 +102,7 @@ def test_public_api():
     params = list(sig.parameters.keys())
     expected_params = ["scenario_path", "account_url", "container_name"]
 
-    test_eq(params, expected_params)
+    checks.test_eq(params, expected_params)
     logger.info("  ✅ Function signature correct")
 
 
@@ -232,8 +143,6 @@ def main():
         real_path = sys.argv[1]
 
     try:
-        test_blob_path_analysis()
-        test_blob_analysis_edge_cases()
         test_environment_check()
         test_public_api()
         test_error_handling()

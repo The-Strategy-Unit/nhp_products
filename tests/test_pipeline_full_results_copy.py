@@ -22,6 +22,17 @@ SCENARIO_PATH = "aggregated-model-results/v6.0/RXX/scenario-a/20261013_100000/"
 COPY_PATH = "aggregated-model-results/v6.0/RXX/scenario-a/20261013_110000"
 
 
+def test_missing_scenario_argument_stops_before_environment_setup(monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["pipeline"])
+    monkeypatch.setattr(
+        pipeline, "ensure_venv", lambda: pytest.fail("Unexpected environment setup")
+    )
+    with pytest.raises(SystemExit) as result:
+        pipeline.main()
+    assert result.value.code == ExitCodes.EXCEPTION_CODE
+    assert "scenario_path" in capsys.readouterr().err
+
+
 def _configure_pipeline(monkeypatch, tmp_path):
     monkeypatch.setattr(
         sys,

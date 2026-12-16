@@ -161,24 +161,24 @@ modelling between different model versions.
 
 ### Offline regression tests
 
-Run offline regression tests with pytest, excluding the Azure-capable smoke
-scripts. Executing pytest modules directly does not run their tests:
+GitHub Actions runs these checks on pull requests and pushes to `main`. Run
+the same commands locally from the repository root with `uv` installed.
 
 ```bash
-uv run pytest -q tests \
-  --ignore=tests/test_check_full_results.py \
-  --ignore=tests/test_pipeline.py
+uv sync --locked --extra dev --python 3.14.2
+uv run --no-sync pytest -q tests
 ```
 
 ### Azure-capable smoke tests
 
-The remaining smoke scripts can load `.env` and attempt Azure authentication,
-including when no scenario path is supplied. Run them only with configured
-credentials and authorization to access Azure:
+Pytest skips the standalone smoke scripts. They can load `.env` and attempt
+Azure authentication, including when no scenario path is supplied. Run them only
+with configured credentials and authorisation for the Azure operations involved,
+including any model submissions.
 
 ```bash
-uv run python tests/test_check_full_results.py
-uv run python tests/test_pipeline.py
+uv run --locked --extra dev python tests/test_check_full_results.py
+uv run --locked --extra dev python tests/test_pipeline.py
 ```
 
 ### Optional Test Arguments
@@ -187,7 +187,7 @@ Some tests accept optional paths for live testing with real scenarios:
 
 ```bash
 # Example testing with a real scenario path
-uv run python tests/test_check_full_results.py aggregated-model-results/v4.x/RXX/test/20250101_100000/
+uv run --locked --extra dev python tests/test_check_full_results.py aggregated-model-results/v4.x/RXX/test/20250101_100000/
 ```
 
 ## How to use the precommit hook
