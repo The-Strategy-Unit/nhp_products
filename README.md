@@ -140,6 +140,53 @@ Jupyter notebook in `notebooks/QA_detailed-baseline` for generating more
 detailed aggregations of the baseline data, which are used by users of the model
 to reconcile model data with their own locally held data.
 
+### Compare completed scenarios
+
+Compare results and step counts from two completed runs for the same provider,
+without submitting model runs or changing Azure data:
+
+```bash
+uv run python -m nhpy.qa.scenarios \
+  aggregated-model-results/v6.1/RXX/source/20260101_100000 \
+  aggregated-model-results/dev/RXX/source-testdev/20260102_100000 \
+  --output-dir results/scenario-qa
+```
+
+Replace the fictitious provider and example paths. Authentication uses
+`DefaultAzureCredential`; storage defaults to `AZ_STORAGE_EP` and
+`AZ_STORAGE_RESULTS`. Run with `--help` for argument details.
+
+Writes `QA_default_results_<date>.csv` and `QA_stepcounts_<date>.csv`, refusing
+to overwrite existing files. The established QA aggregation is preserved:
+
+- Default results sum category-level baselines and replicate means by dataset,
+  point of delivery and measure.
+- Step counts average raw rows across sites and replicates.
+
+The CSVs include old/new values, signed differences, absolute percentage
+differences and review flags. Default results compare baselines separately.
+Missing categories remain missing; zero-to-nonzero percentages are undefined.
+Malformed data, duplicate records and incomplete replicate coverage are rejected.
+
+The CLI prints row counts by product and status. Exit codes are **0** for
+unchanged values, **1** for exported comparisons requiring review, **2** for
+errors and **130** for cancellation. Flags use exact equality and support human
+review; they do not establish statistical significance or release acceptance.
+
+For programmatic use, supply the chosen `old_path` and `new_path`, and a connected
+Azure `ContainerClient` named `results_connection`. Add provider entries to
+`results_dict` to combine multiple pairs into the same two CSVs:
+
+```python
+from nhpy.qa.scenarios import compare_scenarios, summarize_comparisons
+
+results_dict = {"RXX": {"results_path": old_path, "new_results_path": new_path}}
+reports = compare_scenarios(
+    results_dict, "results/scenario-qa", container_client=results_connection
+)
+summary = summarize_comparisons(reports)
+```
+
 ### Prerelease data checks
 
 The `nhpy.qa.data` module can be used  for comparing `dev`
