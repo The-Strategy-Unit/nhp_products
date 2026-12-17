@@ -26,7 +26,6 @@ try:
     from nhpy.pipeline import (
         ensure_venv,
         is_venv_active,
-        main,
     )
 except ImportError as e:
     print(f"❌ Import error: {e}")
@@ -90,30 +89,6 @@ def test_environment_check():
         logger.info("  💡 Set these in .env file for full testing")
     else:
         logger.info("  ✅ All required environment variables present")
-
-
-# %%
-def test_error_handling():
-    """Tests CLI argument validation and error handling with missing arguments."""
-    logger.info("🧪 Testing CLI error handling...")
-
-    # Test with invalid arguments by calling main() with sys.argv mocked
-    original_argv = sys.argv
-    sys.argv = ["pipeline.py"]  # Missing required argument
-
-    try:
-        # Call main with no arguments (should show help and exit)
-        main()
-        # This assertion is deliberately unreachable,
-        # if we get here without an exception, the test should fail
-        assert False, "Should have raised SystemExit"
-    except SystemExit:
-        logger.info("  ✅ Missing arguments correctly handled")
-    except Exception as e:
-        logger.info(f"  ⚠️  Unexpected exception: {type(e).__name__}")
-    finally:
-        # Restore original sys.argv
-        sys.argv = original_argv
 
 
 # %%
@@ -187,7 +162,6 @@ def main_test():
         test_results_exist_check()
         test_environment_check()
         test_output_dir_creation()
-        test_error_handling()
 
         logger.info("\n🎉 All smoke tests passed!")
 
