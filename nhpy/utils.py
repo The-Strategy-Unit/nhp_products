@@ -29,7 +29,7 @@ from nhpy.az import (
 )
 from nhpy.config import EnvironmentVariableError
 from nhpy.process_results import convert_results_format
-from nhpy.types import EnvironmentConfig, ProcessContext, ScenarioPaths
+from nhpy.types import EnvironmentConfig, ProcessContext, ScenarioParams, ScenarioPaths
 
 # %% [markdown]
 # Logging setup functions
@@ -227,7 +227,7 @@ def _load_environment_variables() -> EnvironmentConfig:
 
 
 # %%
-def _construct_results_path(params: dict[str, object]) -> ScenarioPaths:
+def _construct_results_path(params: ScenarioParams) -> ScenarioPaths:
     """
     Construct paths for the new scenario results.
 
@@ -236,16 +236,22 @@ def _construct_results_path(params: dict[str, object]) -> ScenarioPaths:
 
     Returns:
         ScenarioPaths: Dictionary with result paths
+
+    Raises:
+        ValueError: If the run has no creation timestamp
     """
+    created = params.get("create_datetime")
+    if not isinstance(created, str) or not created.strip():
+        raise ValueError("Expected a non-empty string for scenario field create_datetime")
 
     aggregated_results_path = (
         f"aggregated-model-results/{params['app_version']}/{params['dataset']}/"
-        f"{params['scenario']}/{params['create_datetime']}"
+        f"{params['scenario']}/{created}"
     )
 
     full_results_path = (
         f"full-model-results/{params['app_version']}/{params['dataset']}/"
-        f"{params['scenario']}/{params['create_datetime']}"
+        f"{params['scenario']}/{created}"
     )
 
     logger.info("📁 Result paths constructed:")
@@ -254,14 +260,14 @@ def _construct_results_path(params: dict[str, object]) -> ScenarioPaths:
     return ScenarioPaths(
         aggregated_results_path=aggregated_results_path,
         full_results_path=full_results_path,
-        original_datetime=str(params["original_datetime"]),
+        original_datetime=params["original_datetime"],
     )
 
 
 # %%
 def _load_scenario_params(
     results_path: str, account_url: str, container_name: str
-) -> dict[str, str]:
+) -> ScenarioParams:
     """
     Load parameters from an existing scenario using load_agg_params.
 
@@ -274,6 +280,7 @@ def _load_scenario_params(
         dict: Scenario parameters
 
     Raises:
+        ValueError: If the saved scenario fields are missing or invalid
         Various Azure exceptions: For connection or file access issues
     """
     if not results_path:
@@ -288,6 +295,8 @@ def _load_scenario_params(
     container_client = connect_to_container(account_url, container_name)
 
     params = load_agg_params(container_client, results_path)
+    if not isinstance(params, dict):
+        raise ValueError("Expected a JSON object in params.json")
 
     # Extract the datetime from the path
     original_datetime = Path(results_path.strip()).name
@@ -296,9 +305,16 @@ def _load_scenario_params(
     if re.match(r"^\d{8}_\d{6}$", original_datetime):
         params["original_datetime"] = original_datetime
 
-    logger.debug(f"Loaded parameters for scenario: {params.get('scenario', 'unknown')}")
+    # nhp-aci supplies a new creation timestamp when submitting a rerun.
+    fields = list(ScenarioParams.__required_keys__)
+    if "create_datetime" in params:
+        fields.append("create_datetime")
+    for key in fields:
+        value = params.get(key)
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"Expected a non-empty string for scenario field {key}")
 
-    return params
+    return cast(ScenarioParams, params)
 
 
 def initialise_connections_and_params(
