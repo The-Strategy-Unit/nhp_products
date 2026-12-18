@@ -37,3 +37,6 @@ jobs:
 
       - name: Check lint
         run: uv run --no-sync ruff check nhpy/
+
+      - name: Check types
+        run: uv run --no-sync ty check nhpy/

@@ -149,7 +149,7 @@ def find_latest_version(container_client: ContainerClient, version: str) -> str:
 
         same = [v for v in all_versions if same_minor(v, major, minor)]
         if same:
-            return latest(same)
+            return latest(same) or "N/A"
 
         earlier = [v for v in all_versions if earlier_minor(v, major, minor)]
         return latest(earlier) or "N/A"
@@ -213,8 +213,10 @@ def load_parquet_file(
     try:
         blob_client = container_client.get_blob_client(path_to_file)
         download_stream = blob_client.download_blob()
-        stream_object = io.BytesIO(download_stream.readall())
-        data = pd.read_parquet(stream_object)
+        content = download_stream.readall()
+        if not isinstance(content, bytes):
+            raise TypeError("Expected binary Parquet data")
+        data = pd.read_parquet(io.BytesIO(content))
 
         return data
     except ResourceNotFoundError:
@@ -449,8 +451,7 @@ def load_agg_params(
     try:
         blob_client = container_client.get_blob_client(blob_name)
         download_stream = blob_client.download_blob()
-        stream_object = io.BytesIO(download_stream.readall())
-        results_json = json.load(stream_object)
+        results_json = json.loads(download_stream.readall())
 
         return results_json
     except ResourceNotFoundError:
