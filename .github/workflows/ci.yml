@@ -31,3 +31,9 @@ jobs:
 
       - name: Run offline tests
         run: uv run --no-sync pytest -q tests
+
+      - name: Check formatting
+        run: uv run --no-sync ruff format --check nhpy/
+
+      - name: Check lint
+        run: uv run --no-sync ruff check nhpy/
