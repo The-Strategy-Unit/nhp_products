@@ -150,9 +150,7 @@ def check_full_results(
         )
 
     try:
-        # Convert dict[str, str] to dict[str, object] for type compatibility
-        params_obj: dict[str, object] = {k: v for k, v in params.items()}
-        results_path_dict = _construct_results_path(params=params_obj)
+        results_path_dict = _construct_results_path(params)
         full_results_path = results_path_dict["full_results_path"]
     except ValueError as e:
         logger.error(f"Error constructing full results path: {e}")

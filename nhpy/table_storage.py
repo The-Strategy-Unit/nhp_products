@@ -8,6 +8,7 @@ from azure.data.tables import TableClient
 from azure.identity import DefaultAzureCredential
 
 from nhpy.run_full_results import _extract_scenario_components
+from nhpy.types import ScenarioParams
 from nhpy.utils import _construct_results_path, get_logger
 
 __all__ = [
@@ -88,12 +89,12 @@ def aggregated_results_path_from_entity(entity: dict) -> str:
     created = entity.get("create_datetime")
     if not isinstance(created, datetime):
         raise ValueError("Model-run metadata has no creation timestamp")
-    params = {
-        "app_version": entity.get("app_version"),
-        "dataset": entity.get("PartitionKey"),
-        "scenario": entity.get("scenario"),
+    params: ScenarioParams = {
+        "app_version": entity.get("app_version", ""),
+        "dataset": entity.get("PartitionKey", ""),
+        "scenario": entity.get("scenario", ""),
         "create_datetime": created.strftime("%Y%m%d_%H%M%S"),
-        "original_datetime": entity.get("original_datetime", ""),
+        "original_datetime": str(entity.get("original_datetime", "")),
     }
     if any(
         not isinstance(params[key], str) or not params[key]

@@ -16,6 +16,23 @@ from pandas import DataFrame
 
 # %%
 # Custom types
+class ScenarioParams(TypedDict):
+    """Fields used to locate a scenario. Other fields depend on the model version."""
+
+    app_version: str
+    dataset: str
+    scenario: str
+    original_datetime: str
+    create_datetime: NotRequired[str]
+
+
+class FullResultsParams(ScenarioParams):
+    """Scenario parameters after applying the full-results overrides."""
+
+    user: str
+    viewable: bool
+
+
 class ScenarioPaths(TypedDict):
     """Return type for scenario run results."""
 

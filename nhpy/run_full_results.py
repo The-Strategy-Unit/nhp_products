@@ -46,7 +46,7 @@ from nhp.aci.run_model.helpers import validate_params
 from nhp.aci.status.model_run_status import get_model_run_status
 
 from nhpy.config import Colours, Constants, ExitCodes
-from nhpy.types import ScenarioPaths
+from nhpy.types import FullResultsParams, ScenarioParams, ScenarioPaths
 from nhpy.utils import (
     EnvironmentVariableError,
     _construct_results_path,
@@ -94,47 +94,28 @@ def _extract_scenario_components(results_path: str) -> tuple[str, str, str, str]
 
 
 # %%
-def _prepare_full_results_params(params: dict[str, object]) -> dict[str, object]:
-    """
-    Modify parameters for a full results run.
-
-    Args:
-        params: Original scenario parameters
-
-    Returns:
-        dict: Modified parameters for full results run
-    """
-    # Create a copy to avoid modifying the original
-    new_params = params.copy()
-
-    # Modify parameters for the new run
-    new_params["scenario"] = params["scenario"]
-    new_params["user"] = "ds-team"
-    new_params["viewable"] = False
-    new_params["original_datetime"] = params["original_datetime"]
-
-    logger.debug(f"Prepared parameters for new scenario: {new_params['scenario']}")
-
-    return new_params
+def _prepare_full_results_params(params: ScenarioParams) -> FullResultsParams:
+    """Copy all saved parameters, overriding only the user and visibility."""
+    return {**params, "user": "ds-team", "viewable": False}
 
 
 # %%
-def _validate_params(params: dict[str, object]) -> None:
+def _validate_params(params: FullResultsParams) -> None:
     """Validates params against published schema for a specific model version
 
     Args:
-        params (dict[str, object]): NHP model scenario parameters
+        params: OpenPlan model scenario parameters
 
     Raises:
         ValidationError: For schema validation errors
 
     """
 
-    version = str(params["app_version"])
+    version = params["app_version"]
     logger.info(f"Validating params against schema {version}...")
 
     try:
-        validate_params(params, version)
+        validate_params(dict(params), version)
 
     except ValidationError as e:
         logger.error(f"_validate_params(): Params validation failed: {e}")
@@ -142,13 +123,12 @@ def _validate_params(params: dict[str, object]) -> None:
 
 
 # %%
-# TODO: dict[str, object] is somewhat meaningless. Make this a TypedDict perhaps?
-def _start_container(params: dict[str, object]) -> dict[str, str]:
+def _start_container(params: FullResultsParams) -> dict[str, str]:
     """Starts Azure container using submitted parameters, with save_full_model_results
     set to True
 
     Args:
-        params (dict[str, object]): NHP model scenario parameters
+        params: OpenPlan model scenario parameters
 
     Returns:
         dict[str, str]: Metadata for container
@@ -156,8 +136,9 @@ def _start_container(params: dict[str, object]) -> dict[str, str]:
 
     logger.info("Starting container for full model results run...")
     try:
+        # nhp-aci overwrites create_datetime on the submitted dictionary.
         metadata = create_model_run(
-            params, str(params["app_version"]), save_full_model_results=True
+            dict(params), params["app_version"], save_full_model_results=True
         )
         logger.info(
             dedent(
@@ -284,9 +265,7 @@ def run_scenario_with_full_results(
     )
 
     # Prepare parameters for full results run
-    # Convert dict[str, str] to dict[str, object] for type compatibility
-    params_obj: dict[str, object] = {k: v for k, v in params.items()}
-    mod_params = _prepare_full_results_params(params=params_obj)
+    mod_params = _prepare_full_results_params(params)
 
     # Validate parameters against schema
     _validate_params(mod_params)
