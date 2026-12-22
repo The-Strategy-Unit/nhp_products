@@ -189,10 +189,8 @@ summary = summarize_comparisons(reports)
 
 ### Prerelease data checks
 
-The `nhpy.qa.data` module compares two versions of OpenPlan model data,
-defaulting to `dev` against the most recently released version. It checks for
-differences in counts of mitigators, and in activity by Point of Delivery (pod)
-across the entire dataset.
+Compare OpenPlan model activity by provider and point of delivery, plus national
+mitigator counts. Defaults to `dev` versus the latest release.
 
 ```bash
 # Default: dev versus the latest release
@@ -202,21 +200,28 @@ uv run python -m nhpy.qa.data --base-version v6.0.0 --target-version v6.2.0 \
   --year 2024 --output-dir results/release-comparison
 ```
 
-`--compare-version` remains an alias for `--target-version`; supply only one.
-Versions must be `dev` or release folder names such as `v6.0.0`, and the two
-selected folders must differ. For Python callers, `run_qa_checks` accepts
-keyword arguments `base_version` and `target_version`; existing positional
-arguments and `compare_version` remain supported.
+Select two different folders: `dev` or a release such as `v6.0.0`.
+`--compare-version` remains an alias for `--target-version`; use only one.
+Python callers can pass `base_version` and `target_version` to `run_qa_checks`;
+existing arguments remain supported. See `--help` for other options.
 
-CSV activity columns use version prefixes and mitigator columns use version
-suffixes. The six dated filenames and exit codes remain unchanged: **0** for
-matching comparisons, **1** for differences, **2** for errors and **130** for
-cancellation. Existing dated CSVs in the output directory are overwritten;
-use a separate directory for each comparison.
+Writes and verifies six dated CSVs: IP, OP, A&E and their mitigator comparisons.
+Existing files are never overwritten. Use a fresh output directory for each run,
+including retries after errors, which can leave partial output.
+Exit codes: **0** match, **1** differences requiring review, **2** error,
+**130** cancelled.
 
-Activity comparisons currently enumerate datasets from the base version only;
-target-only datasets are omitted, and missing target datasets cause an error.
-Reconcile dataset coverage before interpreting totals as national changes.
+Includes datasets from both versions and reports coverage changes. Missing datasets
+stay blank on the absent side; missing groups within a present dataset are zero.
+OP mitigator measures without eligible rows also stay blank. Coverage changes and
+unequal values require review.
+
+Downloads only the needed columns, reuses file metadata, and processes up to four
+files at once without queuing unlimited work. Activity and mitigators use the same
+reads, with no temporary Parquet files saved.
+
+For IP strategies, rates stay in their original order to avoid rounding differences.
+More strategy rows therefore need more memory.
 
 Run the data QA regression suite without Azure access:
 
