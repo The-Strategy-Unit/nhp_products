@@ -535,8 +535,13 @@ def main(level: int = INFO) -> int:
         ResourceNotFoundError,
         AzureError,
         EmptyContainerError,
+        OSError,
     ) as e:
-        logger.error(f"Error: {e}")
+        logger.error(
+            "QA stopped (%s). Check configuration, Azure access, input schemas and "
+            "the output directory. Output may be incomplete.",
+            type(e).__name__,
+        )
         return ExitCodes.EXCEPTION_CODE
     except KeyboardInterrupt:
         logger.info("Operation cancelled by user")

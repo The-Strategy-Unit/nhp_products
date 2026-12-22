@@ -24,6 +24,32 @@ def qa_data():
         yield module
 
 
+@pytest.mark.parametrize("error_type", [FileExistsError, PermissionError, OSError])
+def test_cli_handles_filesystem_errors(qa_data, monkeypatch, capsys, error_type):
+    monkeypatch.setattr("sys.argv", ["nhpy.qa.data"])
+
+    def fail(**_kwargs):
+        raise error_type("synthetic-sensitive-path")
+
+    monkeypatch.setattr(qa_data, "run_qa_checks", fail)
+    assert qa_data.main() == ExitCodes.EXCEPTION_CODE
+    captured = capsys.readouterr()
+    output = captured.out + captured.err
+    assert error_type.__name__ in output
+    assert "synthetic-sensitive-path" not in output
+
+
+def test_cli_does_not_hide_programming_errors(qa_data, monkeypatch):
+    monkeypatch.setattr("sys.argv", ["nhpy.qa.data"])
+
+    def fail(**_kwargs):
+        raise AttributeError("synthetic programming error")
+
+    monkeypatch.setattr(qa_data, "run_qa_checks", fail)
+    with pytest.raises(AttributeError, match="synthetic programming error"):
+        qa_data.main()
+
+
 @pytest.mark.parametrize(
     "versions, expected",
     [(["dev", "v6.9.0", "v6.10.0"], "v6.10.0"), (["v6.2.0", "v6.invalid"], "v6.invalid")],
