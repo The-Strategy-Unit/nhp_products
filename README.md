@@ -189,12 +189,41 @@ summary = summarize_comparisons(reports)
 
 ### Prerelease data checks
 
-The `nhpy.qa.data` module can be used  for comparing `dev`
-model data with the most recently released model data. This module checks for
+The `nhpy.qa.data` module compares two versions of OpenPlan model data,
+defaulting to `dev` against the most recently released version. It checks for
 differences in counts of mitigators, and in activity by Point of Delivery (pod)
 across the entire dataset.
 
-Run it with `uv run python -m nhpy.qa.data`
+```bash
+# Default: dev versus the latest release
+uv run python -m nhpy.qa.data
+# Select both release folders explicitly
+uv run python -m nhpy.qa.data --base-version v6.0.0 --target-version v6.2.0 \
+  --year 2024 --output-dir results/release-comparison
+```
+
+`--compare-version` remains an alias for `--target-version`; supply only one.
+Versions must be `dev` or release folder names such as `v6.0.0`, and the two
+selected folders must differ. For Python callers, `run_qa_checks` accepts
+keyword arguments `base_version` and `target_version`; existing positional
+arguments and `compare_version` remain supported.
+
+CSV activity columns use version prefixes and mitigator columns use version
+suffixes. The six dated filenames and exit codes remain unchanged: **0** for
+matching comparisons, **1** for differences, **2** for errors and **130** for
+cancellation. Existing dated CSVs in the output directory are overwritten;
+use a separate directory for each comparison.
+
+Activity comparisons currently enumerate datasets from the base version only;
+target-only datasets are omitted, and missing target datasets cause an error.
+Reconcile dataset coverage before interpreting totals as national changes.
+
+Run the data QA regression suite without Azure access:
+
+```bash
+uv sync --locked --extra dev
+uv run --no-sync pytest -q tests/test_qa_data.py
+```
 
 ## Running Tests
 

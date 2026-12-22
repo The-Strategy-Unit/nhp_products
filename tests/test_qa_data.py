@@ -9,7 +9,7 @@ from unittest.mock import patch
 import pandas as pd
 import pytest
 
-from nhpy.config import EmptyContainerError
+from nhpy.config import EmptyContainerError, ExitCodes
 
 
 @pytest.fixture
@@ -21,7 +21,7 @@ def qa_data():
     module = module_from_spec(spec)
     with patch("nhpy.utils._load_dotenv_file"):
         spec.loader.exec_module(module)
-    return module
+        yield module
 
 
 @pytest.mark.parametrize(
@@ -191,12 +191,32 @@ def test_comparison_match_result_and_warning_are_preserved(qa_data, caplog):
 
 
 @pytest.mark.parametrize("mismatch", [False, True])
+@pytest.mark.parametrize(
+    "version_case",
+    [
+        ({"compare_version": "v6.1.0"}, "dev", "v6.1.0"),
+        ({}, "dev", "v6.2.0"),
+        ({"base_version": "v6.0.0"}, "v6.0.0", "v6.2.0"),
+        (
+            {"base_version": "v6.0.0", "target_version": "v6.2.0"},
+            "v6.0.0",
+            "v6.2.0",
+        ),
+    ],
+)
 def test_full_qa_export_preserves_files_columns_and_match_result(
-    qa_data, monkeypatch, tmp_path, mismatch
+    qa_data, monkeypatch, tmp_path, mismatch, version_case
 ):
+    selection, base, target = version_case
     client = object()
     reads = []
     monkeypatch.setattr(qa_data, "connect_to_container", lambda *_args: client)
+
+    def latest(_client):
+        assert "compare_version" not in selection and "target_version" not in selection
+        return target
+
+    monkeypatch.setattr(qa_data, "_latest_version", latest)
     monkeypatch.setattr(
         qa_data, "datetime", SimpleNamespace(now=lambda: datetime(2026, 1, 1))
     )
@@ -204,11 +224,12 @@ def test_full_qa_export_preserves_files_columns_and_match_result(
 
     def read(actual_client, prefix):
         assert actual_client is client
+        assert prefix.split("/")[0] in (base, target)
         reads.append(prefix)
         if "/ip/fyear=" in prefix and "dataset=" in prefix:
             return pd.DataFrame({"pod": ["EL"], "rn": [1], "speldur": [2]})
         if "/op/fyear=" in prefix and "dataset=" in prefix:
-            changed = mismatch and prefix.startswith("v6.1.0/")
+            changed = mismatch and prefix.startswith(f"{target}/")
             return pd.DataFrame(
                 {"pod": ["EL"], "attendances": [10 + changed], "tele_attendances": [1]}
             )
@@ -232,7 +253,7 @@ def test_full_qa_export_preserves_files_columns_and_match_result(
     monkeypatch.setattr(qa_data, "get_all_op_mitigators", mitigators)
     monkeypatch.setattr(qa_data, "get_all_ae_mitigators", mitigators)
     matched = qa_data.run_qa_checks(
-        compare_version="v6.1.0",
+        **selection,
         output_dir=str(tmp_path),
         account_url="https://example.invalid",
         container_name="synthetic",
@@ -253,14 +274,75 @@ def test_full_qa_export_preserves_files_columns_and_match_result(
     ip = pd.read_csv(tmp_path / "2026-01-01_QA_ip.csv", index_col=["trust", "pod"])
     expected = pd.DataFrame(
         {
-            "dev_admissions": [1],
-            "dev_beddays": [3],
-            "v6.1.0_admissions": [1],
-            "v6.1.0_beddays": [3],
+            f"{base}_admissions": [1],
+            f"{base}_beddays": [3],
+            f"{target}_admissions": [1],
+            f"{target}_beddays": [3],
         },
         index=pd.MultiIndex.from_tuples([("RXX", "EL")], names=["trust", "pod"]),
     )
     pd.testing.assert_frame_equal(ip, expected)
     op = pd.read_csv(tmp_path / "2026-01-01_QA_op.csv")
-    assert op["dev_attendances"].tolist() == [10]
-    assert op["v6.1.0_attendances"].tolist() == [10 + mismatch]
+    assert op[f"{base}_attendances"].tolist() == [10]
+    assert op[f"{target}_attendances"].tolist() == [10 + mismatch]
+    for name in ("ip", "op", "aae"):
+        mitigators = pd.read_csv(tmp_path / f"2026-01-01_QA_{name}_mitigators.csv")
+        measure = "count" if name == "ip" else "synthetic"
+        assert f"{measure}_{base}" in mitigators
+        assert f"{measure}_{target}" in mitigators
+
+
+@pytest.mark.parametrize(
+    "selection",
+    [
+        {"base_version": "../v6.0.0"},
+        {"target_version": "v6.2.0/ip"},
+        {"base_version": ""},
+        {"target_version": "latest"},
+        {"compare_version": "v6.2.0", "target_version": "v6.1.0"},
+        {"base_version": "v6.2.0", "target_version": "v6.2.0"},
+    ],
+)
+def test_invalid_selection_rejected_before_environment_or_storage(
+    qa_data, monkeypatch, tmp_path, selection
+):
+    def unexpected(*_args):
+        pytest.fail("Invalid selection reached environment or storage")
+
+    monkeypatch.setattr(qa_data, "_load_dotenv_file", unexpected)
+    monkeypatch.setattr(qa_data, "connect_to_container", unexpected)
+    with pytest.raises(ValueError):
+        qa_data.run_qa_checks(output_dir=str(tmp_path / "output"), **selection)
+    assert not (tmp_path / "output").exists()
+
+
+@pytest.mark.parametrize("target_option", ["--target-version", "--compare-version"])
+@pytest.mark.parametrize("matched, expected", [(True, 0), (False, 1)])
+def test_cli_forwards_version_selection(
+    qa_data, monkeypatch, target_option, matched, expected
+):
+    monkeypatch.setattr(
+        "sys.argv",
+        ["nhpy.qa.data", "--base-version", "v6.0.0", target_option, "v6.2.0"],
+    )
+
+    def run(**kwargs):
+        assert kwargs["base_version"] == "v6.0.0"
+        assert kwargs["target_version"] == "v6.2.0"
+        return matched
+
+    monkeypatch.setattr(qa_data, "run_qa_checks", run)
+    assert qa_data.main() == expected
+
+
+@pytest.mark.parametrize("target", ["", "../v6.2.0", "dev"])
+def test_cli_invalid_target_returns_error_without_loading_environment(
+    qa_data, monkeypatch, target
+):
+    monkeypatch.setattr("sys.argv", ["nhpy.qa.data", "--target-version", target])
+
+    def unexpected():
+        pytest.fail("Invalid CLI selection loaded environment")
+
+    monkeypatch.setattr(qa_data, "_load_dotenv_file", unexpected)
+    assert qa_data.main() == ExitCodes.EXCEPTION_CODE
