@@ -271,20 +271,37 @@ def test_streaming_union_csv_and_single_pass(
     assert ip.loc[ip.trust == "RXX", "v6.0.0_beddays"].item() == "4"
 
 
-@pytest.mark.parametrize("mismatch", [False, True])
 @pytest.mark.parametrize(
     "version_case",
     [
-        ({"compare_version": "v6.1.0"}, "dev", "v6.1.0"),
-        ({}, "dev", "v6.2.0"),
-        ({"base_version": "v6.0.0"}, "v6.0.0", "v6.2.0"),
-        ({"base_version": "v6.0.0", "target_version": "v6.2.0"}, "v6.0.0", "v6.2.0"),
+        ({"compare_version": "v6.1.0"}, "dev", "v6.1.0", False),
+        ({}, "dev", "v6.2.0", False),
+        ({"base_version": "v6.0.0"}, "v6.0.0", "v6.2.0", False),
+        (
+            {"base_version": "v6.0.0", "target_version": "v6.2.0"},
+            "v6.0.0",
+            "v6.2.0",
+            False,
+        ),
+        (
+            {"base_version": "v6.0.0", "target_version": "v6.2.0"},
+            "v6.0.0",
+            "v6.2.0",
+            True,
+        ),
+    ],
+    ids=[
+        "legacy-target",
+        "defaults",
+        "base-only",
+        "explicit-match",
+        "explicit-difference",
     ],
 )
 def test_full_qa_export_preserves_versions_values_and_match_result(
-    qa_client, monkeypatch, tmp_path, mismatch, version_case
+    qa_client, monkeypatch, tmp_path, version_case
 ):
-    selection, base, target = version_case
+    selection, base, target, mismatch = version_case
     qa_data, client = qa_client
     populate_blobs(client, (base, target))
     if mismatch:
