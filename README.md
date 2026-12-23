@@ -189,12 +189,46 @@ summary = summarize_comparisons(reports)
 
 ### Prerelease data checks
 
-The `nhpy.qa.data` module can be used  for comparing `dev`
-model data with the most recently released model data. This module checks for
-differences in counts of mitigators, and in activity by Point of Delivery (pod)
-across the entire dataset.
+Compare OpenPlan model activity by provider and point of delivery, plus national
+mitigator counts. Defaults to `dev` versus the latest release.
 
-Run it with `uv run python -m nhpy.qa.data`
+```bash
+# Default: dev versus the latest release
+uv run python -m nhpy.qa.data
+# Select both release folders explicitly
+uv run python -m nhpy.qa.data --base-version v6.0.0 --target-version v6.2.0 \
+  --year 2024 --output-dir results/release-comparison
+```
+
+Select two different folders: `dev` or a release such as `v6.0.0`.
+`--compare-version` remains an alias for `--target-version`; use only one.
+Python callers can pass `base_version` and `target_version` to `run_qa_checks`;
+existing arguments remain supported. See `--help` for other options.
+
+Writes and verifies six dated CSVs: IP, OP, A&E and their mitigator comparisons.
+Existing files are never overwritten. Use a fresh output directory for each run,
+including retries after errors, which can leave partial output.
+Exit codes: **0** match, **1** differences requiring review, **2** error,
+**130** cancelled.
+
+Includes datasets from both versions and reports coverage changes. Missing datasets
+stay blank on the absent side; missing groups within a present dataset are zero.
+OP mitigator measures without eligible rows also stay blank. Coverage changes and
+unequal values require review.
+
+Downloads only the needed columns, reuses file metadata, and processes up to four
+files at once without queuing unlimited work. Activity and mitigators use the same
+reads, with no temporary Parquet files saved.
+
+For IP strategies, rates stay in their original order to avoid rounding differences.
+More strategy rows therefore need more memory.
+
+Run the data QA regression suite without Azure access:
+
+```bash
+uv sync --locked --extra dev
+uv run --no-sync pytest -q tests/test_qa_data.py
+```
 
 ## Running Tests
 
